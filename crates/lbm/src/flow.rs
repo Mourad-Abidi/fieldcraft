@@ -1854,6 +1854,12 @@ impl Flow {
         self.inlet_ramp_steps
     }
 
+    /// Every open cell's target at the full velocities, in the order of [`Flow::open_cells`]: the targets a device
+    /// starts from (under an inlet ramp, the full ones; the open cells' own otherwise).
+    pub fn inlet_targets(&self) -> Vec<Target> {
+        if self.inlet_ramp_steps == 0 { self.open.iter().map(|c| c.target).collect() } else { self.inlet_full.clone() }
+    }
+
     /// The links that do not stream from the neighbour at `−c_q`, in cell order.
     pub fn links(&self) -> &[Link] {
         &self.links

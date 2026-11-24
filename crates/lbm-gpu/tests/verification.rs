@@ -408,6 +408,32 @@ fn zou_he_channel_matches_the_cpu() {
     }
 }
 
+/// The Zou–He channel of [`zou_he_channel_matches_the_cpu`], started at rest with its inlet ramped over half the run
+/// (`inlet_ramp`): the GPU raises the velocity faces step by step as the CPU does, and the two agree at the end.
+#[test]
+fn a_ramped_inlet_matches_the_cpu() {
+    for (collision, streaming) in cases() {
+        let (h, l, umax, nu) = (1.0, 4.0, 0.1, 0.05);
+        let dx = h / 10.0;
+        let mut d = domain([0.0; 3], [l, h, dx], dx);
+        d.faces.x_min = FaceCondition::Velocity { velocity: [umax, 0.0, 0.0], profile: Profile::Parabolic };
+        d.faces.x_max = FaceCondition::Pressure { pressure: 0.0, outflow: Outflow::Uniform, sigma: None };
+        d.faces.z_min = PERIODIC;
+        d.faces.z_max = PERIODIC;
+        let end = 2.0 * l / umax;
+        let mut p = collide(end, 0.05 * dx / umax, None, collision);
+        if let Procedure::Fluid { inlet_ramp, .. } = &mut p {
+            *inlet_ramp = Some(0.5 * end);
+        }
+        let m = model(1.0, nu, d, p);
+        let (setup, flow) = prepare(&m, &[]);
+        let Some((mut cpu, mut gpu)) = both(&setup, flow, streaming) else { continue };
+        let (du, drho) = field_difference(&mut cpu, &mut gpu);
+        println!("{collision:?} ramped Zou–He channel: CPU/GPU velocity {du:.2e}, density {drho:.2e}");
+        assert!(du < 2e-5 && drho < 1e-6, "{du} {drho}");
+    }
+}
+
 /// A convective outlet (fieldcraft_lbm::outlet) that a vortex crosses with reversed flow: the
 /// cells where the flow leaves convect, the reversed ones hold the pressure (Zou–He). Uniform
 /// stream U = 0.05 (lattice), periodic sides, a vortex of peak swirl 1.8 U placed at the outlet.
