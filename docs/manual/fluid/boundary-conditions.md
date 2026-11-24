@@ -326,6 +326,41 @@ bounce-back applies.
 
 ![The unknown populations of an inlet cell](../../media/manual/boundary-conditions-2.svg)
 
+### Raising the inlet (`inlet_ramp`)
+
+A velocity face at its full value from the first step, on a fluid at rest, sends a pressure wave that
+stays between the inlet and the outlet. A velocity step U at one end of a tube raises the pressure by ρ c_s U
+(Joukowsky's relation; N. Joukowsky, Mém. Acad. Imp. Sci. St-Pétersbourg 9(5), 1898; the sound chapter of
+Landau & Lifshitz, *Fluid Mechanics*, p′ = ρ c v′ for a travelling wave), a pressure coefficient 2 c_s / U = 2 / Ma.
+At the default lattice speed 0.05 that is 23 dynamic pressures. `inlet_ramp` (the time T of a fluid step) raises
+every velocity face from rest as
+
+    s(t) = ½ (1 − cos(π t / T)) for t < T, and 1 from T on,
+
+the lowest-order trigonometric rise with s(0) = 0, s(T) = 1 and s′ = 0 at both ends: the inlet's acceleration is
+continuous at the start and at the end. Without `inlet_ramp` nothing changes.
+
+**What is left after it.** With the velocity face and a pressure face at the other end, a box of length L has
+the acoustic periods T₀ / (2n + 1), T₀ = 4 L / c_s (c_s = 1/√3 cells per step, a closed–open tube). A ramp of
+T = m T₀ keeps the fundamental at **|cos(π m)| / |4 m² − 1|** of the step's wave, and the n-th mode at
+|cos(π (2n + 1) m)| / |4 m² (2n + 1)² − 1|. So m = 2.5 leaves under 1/24 of the fundamental, whatever the cosine
+does, and the rule is T = 2.5 · 4 L / c_s, L the length between the velocity face and the pressure face.
+
+Measured on a cylinder in a 24 D box (2-D, CPU, f64, L = 384 cells, T₀ = 2660 steps; far-field C_p rms; probe
+runs of 2026-11-24 on develop 655d92fe):
+
+| ramp T | m | measured | step's 23 times the fundamental's factor |
+|---|---|---|---|
+| none | 0 | 20.2 | 23 |
+| 1330 steps | 0.5 | 16.2 (the run went unstable at 99 D/U) | 18 (π/4, the limit at m = ½) |
+| 2660 | 1 | 7.0 | 7.7 |
+| 6650 | 2.5 | 0.05 | 0 |
+| 13 300 | 5 | 0.67 (vortex shedding has started: lift rms 1.0) | 0.23 |
+
+The refusals: `inlet_ramp` needs a velocity face; the initial velocity must be zero (the faces raise the flow from
+rest); a free surface is not supported yet; and a ramp longer than the step is refused, since the faces would
+never reach their velocities. Moving walls are not ramped, and the temperature of a velocity inlet is not ramped.
+
 ### Convective outlets
 
 A uniform pressure outlet holds its cell at the face's density with no tangential velocity. Where an
@@ -575,7 +610,7 @@ this resolution: c_D 3.4 % above).
 - A uniform pressure outlet distorts the last cell layer where an unrecovered wake reaches it. The
   reported speed extremes (`max_speed`, slice ranges) leave every inlet and outlet layer out for
   this reason, convective outlets included.
-- Inlets and outlets reflect pressure waves; there are no absorbing layers. The characteristic
+- Inlets and outlets reflect pressure waves; there are no absorbing layers. A start from rest should raise its inlets (`inlet_ramp`). The characteristic
   outlet is partially non-reflecting, not non-reflecting: its balance is one-dimensional along the
   face's normal (oblique waves and vortices crossing it were not measured); through its pressure
   relaxation it reflects waves slower than about K / 2, |R| = K / √(K² + 4ω²); and its closure
