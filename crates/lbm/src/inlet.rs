@@ -74,6 +74,23 @@ use crate::lattice::{C, Q, W, equilibrium, opposite};
 use crate::outlet::Populations;
 use crate::{Error, Grid, Result};
 
+/// The share of a velocity face's velocity at time step `step` (1 is the first step) under a ramp of `ramp_steps`
+/// steps: ½ (1 − cos(π step / ramp_steps)), and 1 from `ramp_steps` on or without a ramp (`ramp_steps` 0).
+///
+/// The form is the lowest-order trigonometric rise with s(0) = 0, s(T) = 1 and s′ = 0 at both ends, so the
+/// inlet's acceleration is continuous at the start and the end. A velocity step U at a velocity face sends a
+/// pressure wave of ρ c_s U (Joukowsky's relation; Landau & Lifshitz, *Fluid Mechanics*, the chapter on sound,
+/// p′ = ρ c v′): a pressure coefficient 2 c_s / U = 2 / Ma. In a box of length L between the velocity face and a
+/// pressure face the fundamental period is T₀ = 4 L / c_s (c_s = 1/√3 cells per step, a closed–open tube). With
+/// T = m T₀ the ramp keeps the fundamental at |cos(π m)| / |4 m² − 1| of the step's wave, and the n-th mode at
+/// |cos(π (2n+1) m)| / |4 m² (2n+1)² − 1|, so m = 2.5 leaves under 1/24 of the fundamental.
+pub fn ramp(step: u64, ramp_steps: u64) -> f64 {
+    if ramp_steps == 0 || step >= ramp_steps {
+        return 1.0;
+    }
+    0.5 * (1.0 - libm::cos(std::f64::consts::PI * step as f64 / ramp_steps as f64))
+}
+
 const MISSING: u32 = u32::MAX;
 const WEIGHTS: [f64; 5] = [-1.0 / 16.0, 4.0 / 16.0, 10.0 / 16.0, 4.0 / 16.0, -1.0 / 16.0];
 

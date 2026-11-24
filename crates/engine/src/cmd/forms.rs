@@ -1214,6 +1214,9 @@ const PROCEDURE: Field = variants(
                 range("sigma", "HRR σ", D::None, 0.0, 1.0)
                     .help("The hybrid collision's share of the populations' own stress, above 0 and at most 1 (1 is Regularized); the rest comes from finite differences of the velocity.")
                     .hint("0.99"),
+                positive("inlet_ramp", "Inlet ramp", D::Time)
+                    .help("The time over which every velocity face rises from rest to its velocity. Without it a start from rest sends a pressure wave of 2/Mach dynamic pressures through the box; 2.5 × 4 L / c_s, L the inlet-to-outlet length, removes it.")
+                    .hint("none"),
                 group(
                     "steady",
                     "Stop at steady state",

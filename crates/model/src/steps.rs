@@ -77,7 +77,8 @@ pub enum Procedure {
     /// used only with `collision: "hrr"`). With `steady`, the run stops on its own once the flow stops changing ([`Steady`]); its
     /// length is then the most it may run. `turbulence` adds a subgrid eddy viscosity
     /// ([`Turbulence`]; none by default). `walls` is how the links into obstacles bounce back
-    /// ([`WallTreatment`], halfway by default).
+    /// ([`WallTreatment`], halfway by default). `inlet_ramp` raises the velocity faces from rest over that time
+    /// (none by default).
     Fluid {
         domain: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -100,6 +101,10 @@ pub enum Procedure {
         steady: Option<Steady>,
         #[serde(default, skip_serializing_if = "WallTreatment::is_halfway")]
         walls: WallTreatment,
+        /// The time over which every velocity face of the domain rises from rest to its velocity, as
+        /// ½ (1 − cos(π t / T)); none: the faces hold their velocities from the first step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inlet_ramp: Option<f64>,
     },
     /// Heat conduction: the steady temperature field, or its history over time when `transient`
     /// is given. Temperature boundary conditions and heat loads (flux, convection, sources)

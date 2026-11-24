@@ -653,6 +653,10 @@ pub struct Flow {
     /// The links that do not stream by the shifted copies, in cell order.
     links: Vec<Link>,
     open: Vec<OpenCell>,
+    /// The steps over which the velocity faces rise from rest (0: none).
+    inlet_ramp_steps: u64,
+    /// Under an inlet ramp: every open cell's full target, in the order of `open` (empty without a ramp).
+    inlet_full: Vec<Target>,
     omega_plus: f64,
     omega_minus: f64,
     collision: Collision,
@@ -1454,7 +1458,10 @@ impl Flow {
             }
         };
         open.shrink_to_fit();
+        let inlet_full = if setup.inlet_ramp_steps > 0 { open.iter().map(|c| c.target).collect() } else { Vec::new() };
         let mut flow = Flow {
+            inlet_ramp_steps: setup.inlet_ramp_steps,
+            inlet_full,
             grid,
             n,
             stride,
@@ -1842,6 +1849,11 @@ impl Flow {
         self.steps_done
     }
 
+    /// The steps over which the velocity faces rise from rest (0: none).
+    pub fn inlet_ramp_steps(&self) -> u64 {
+        self.inlet_ramp_steps
+    }
+
     /// The links that do not stream from the neighbour at `−c_q`, in cell order.
     pub fn links(&self) -> &[Link] {
         &self.links
@@ -2045,6 +2057,7 @@ impl Flow {
     /// One time step. Fails with [`Error::Unstable`] when a density stops being a positive
     /// number or a lattice speed exceeds [`MAX_LATTICE_SPEED`].
     pub fn step(&mut self) -> Result<()> {
+        self.ramp_inlets();
         self.targets()?;
         self.refresh_buoyancy();
         self.refresh_fans();
@@ -2085,6 +2098,20 @@ impl Flow {
         }
         self.steps_done += 1;
         Ok(())
+    }
+
+    /// Under an inlet ramp: every velocity face's target for this step, its full velocity times [`crate::inlet::ramp`].
+    fn ramp_inlets(&mut self) {
+        // One step past the ramp's end is still written, so the targets end on the full velocities exactly.
+        if self.inlet_ramp_steps == 0 || self.steps_done > self.inlet_ramp_steps {
+            return;
+        }
+        let share = crate::inlet::ramp(self.steps_done + 1, self.inlet_ramp_steps);
+        for (oc, full) in self.open.iter_mut().zip(&self.inlet_full) {
+            if let Target::Velocity(u) = full {
+                oc.target = Target::Velocity(if share >= 1.0 { *u } else { u.map(|v| v * share) });
+            }
+        }
     }
 
     /// The streaming targets (the second arrays of populations), allocated before the first step.
@@ -3353,7 +3380,10 @@ impl crate::backend::Backend for Flow {
             acceleration,
             forces,
             groups,
-            // Fixed by the setup (the links carry their rules and are saved).
+            // Fixed by the setup (the links carry their rules and are saved). The ramp's targets are
+            // rewritten from `steps_done` at each step, so a resumed flow needs nothing saved for them.
+            inlet_ramp_steps: _,
+            inlet_full: _,
             wall_velocity: _,
             wall_links: _,
             interpolations,
