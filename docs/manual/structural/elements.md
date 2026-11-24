@@ -52,12 +52,13 @@ beam:
 | `points` | 1 to 15 | 5 | shell integration points through the thickness |
 | `type` | `beam` | — | two-node Timoshenko beam (beam2) |
 | `profile` | `rectangle {width, height}`, `circle {radius}`, `pipe {radius, thickness}`, `i {height, width, web, flange}`, `box {width, height, thickness}` | — | the cross-section; `width` along local y, `height` along local z |
-| `orientation` | `[x, y, z]`, nonzero, not along the beam | — | the profile's local y direction, projected normal to each beam's axis |
+| `orientation` | `[x, y, z]`, nonzero, not along the beam | — | the profile's local y direction, projected normal to each beam's axis; in a 2D model along Z (`[0, 0, 1]`): the width out of the plane, the height in it |
 | `type` | `rod` | — | truss (rod2, rod3) |
 | `area` | > 0 | — | truss cross-sectional area |
 
 A 2D model is 2D as a whole: its elements lie in the XY plane, and 2D and solid sections are not
-mixed in one model (trusses may join either).
+mixed in one model. Trusses and beams join a plane stress or plane strain model: a truss node carries
+Ux and Uy, a beam node Ux, Uy and Rz. A model of trusses or beams alone is a 3D model.
 
 ### Formulation (`formulation`)
 
@@ -93,7 +94,7 @@ The enum order (Ux, Uy, Uz, Rx, Ry, Rz, T, P) is the numbering order within a no
 
 An element declares its unknowns as `ElementDofs { node: DofSet, internal: Internal }`: the
 kinds every node of the element carries (`DofSet::TRANSLATIONS` for solids, `PLANE` for 2D
-elements, `STRUCTURAL` for shells and beams, `TEMPERATURE` for heat conduction, translations plus
+elements, `PLANE_FRAME` (Ux, Uy, Rz) for the beams of a 2D model, `STRUCTURAL` for shells and beams, `TEMPERATURE` for heat conduction, translations plus
 `PRESSURE` for continuous-pressure mixed elements), and the internal unknowns it condenses out
 itself (`incompatible_modes`, discontinuous `pressure`), which never reach the global system.
 Element matrices are ordered node by node, the node's kinds in `DofKind` order (a shell's
@@ -322,6 +323,11 @@ z = x × y (its `height` direction).
   box (thin-walled): J = Σ b t³/3 (open I) and Bredt's 4 A_m² t / p (closed box); shear areas the
   walls parallel to the shear (the web for shear along z, 5/6 of the flanges along y) (Pilkey
   2002, ch. 6).
+- **2D models.** A beam in the XY plane of a 2D model keeps the rows and columns Ux, Uy, Rz of these matrices: the
+  plane frame element (Przemieniecki 1968, §5.6), axial EA/L and bending with I_y and the shear area along z, the
+  profile's `height` in the plane. The orientation is along Z, so Z is a principal axis of the profile and the block
+  is uncoupled from Uz, Rx, Ry; any other orientation is refused. Its nodes may be nodes of 2D elements and trusses.
+  A moment is about Z; end forces are N, V_z and M_y (V_y, T, M_z zero).
 
 ![Beam local axes from the orientation vector](../../media/manual/elements-3.svg)
 
@@ -374,7 +380,7 @@ beams warns that only solid, 2D and truss elements are strained ([Heat transfer]
 | plane stress tri3, tri6, quad4, quad8 | yes | yes | refused | refused | refused |
 | plane strain, axisymmetric tri3, tri6, quad4, quad8 (and hybrid quad4, quad8, tri6) | yes | yes | refused | yes | refused |
 | shell tri3, quad4 | yes | refused | refused | refused | refused |
-| beam2 | yes | refused | refused | refused | refused |
+| beam2 (also in plane stress and plane strain models) | yes | refused | refused | refused | refused |
 | rod2, rod3 | yes | refused | refused | refused | rod2; rod3 with `nonlinear_geometry: false` only; elastic only |
 | point mass, spring, dashpot | yes (dashpots ignored) | yes (dashpots ignored) | — | springs, along their fixed directions | translational ones; rotary inertia and torsional springs refused |
 
@@ -391,11 +397,12 @@ ELEMENT_MASS (per-direction masses: Nastran only); rotary inertia to ROTARYI, CO
 ELEMENT_INERTIA; springs to SPRING1/2/A, CELAS2 and ELEMENT_DISCRETE (skew fixed directions:
 LS-DYNA only); dashpots to DASHPOT1/2/A, CDAMP2 and ELEMENT_DISCRETE; rod2 to T3D2 / T2D2, CROD
 and an LS-DYNA truss beam (3D models); rod3 to T3D3 / T2D3 (no Nastran or LS-DYNA counterpart);
-beam2 to B31 with the profile's BEAM SECTION, CBEAM with its PBEAML, and an LS-DYNA
+beam2 to B31 with the profile's BEAM SECTION (B21 in a 2D model, its first section axis (0, 0, −1)),
+CBEAM with its PBEAML (in a 2D model the same cards, the beam grids holding 3, 4, 5), and an LS-DYNA
 Belytschko–Schwer resultant beam (ELEMENT_BEAM_ORIENTATION) given the profile's area, second
 moments, torsion constant and shear area, the numbers this element uses (isotropic elastic
 materials only; I and box profiles whose shear areas differ by direction have no LS-DYNA
-counterpart, its resultant beams taking one shear area);
+counterpart, its resultant beams taking one shear area); beams in a 2D model have no LS-DYNA counterpart;
 pyramid5 to C3D5, CPYRAM and an LS-DYNA degenerate solid.
 
 ## Algorithm
@@ -538,6 +545,9 @@ four: equilibrium does not depend on the formulation.
 | Scordelis–Lo roof, pinched cylinder, pinched hemisphere with an 18° hole (MITC4) | benchmark | 1.12 %, 1.15 %, 1.86 % | 2 % | `scordelis-lo-roof-shell`, `pinched-cylinder`, `pinched-hemisphere` |
 | Timoshenko cantilever beam, deflection and end forces | theory | < 10⁻⁹ | exact | `cantilever_beam_deflection_is_exact` |
 | Portal frame (slope-deflection with Timoshenko members) | theory | sway and base moment < 5·10⁻⁴, joint rotation < 3·10⁻³ | as stated | `portal_frame_matches_the_slope_deflection_solution` |
+| Planar beams in a 2D model: cantilever (tip shear, tension, moment), one and four elements | theory | < 10⁻⁹; nothing out of plane | exact | `planar_cantilever_beam_is_exact` |
+| Planar portal frame on a held plate (slope-deflection); beams stiffening a plane stress plate | theory | sway 1.3·10⁻⁴, joint rotation 1.4·10⁻³, base moment 7·10⁻⁵; 10⁻¹² | as the 3D frame; exact | `planar_portal_frame_matches_the_slope_deflection_solution`, `plane_beams_stiffen_a_plane_stress_plate` |
+| NAFEMS FV2 pin-ended double cross, 16 in-plane frequencies, four elements per arm | benchmark; mode 1 also theory (pinned–pinned Timoshenko beam) | −0.51 % to +0.04 % (the targets leave out shear and rotary inertia); mode 1 +3·10⁻⁴ of theory | 1 %; 10⁻³ | `pin_ended_double_cross_in_plane_frequencies`, `nafems-fv2` |
 | Trusses by the method of joints (Pratt, tripod), three-bar truss, rod3 patch, hanging bar | theory | < 10⁻¹⁰ | exact | `crates/solver/tests/one_d.rs` |
 | Kirsch plate, Lamé cylinder, rotating disc and cylinder in 2D | theory | see [Linear static](linear-static.md#verification) | | `crates/solver/tests/plane.rs` |
 | Shape functions, every family | theory | Kronecker delta, partition of unity, monomial reproduction to `degree()` with gradients and Hessians, derivatives against central differences, physical Hessians on affine and curved maps | round-off | `basis::tests`, `dof::tests`, `jet::tests` |
@@ -559,9 +569,9 @@ explicit, engine and io test suites hashed identically before and after.
   continuous nodal-pressure (Taylor–Hood) elements are not implemented.
 - quad9, hex27 and wedge15 have shape functions only; there are no wedge15 or pyramid13 elements.
 - Material axes are the global axes: there are no material orientations.
-- A 2D model takes no couplings, no shells or beams; an axisymmetric model takes no trusses,
-  point masses, springs or dashpots.
-- Not implemented: Euler–Bernoulli (cubic), three-node and planar 2D beams; pipe and elbow
+- A 2D model takes no couplings and no shells; its beams have their orientation along Z; a frame of
+  beams alone is a 3D model; an axisymmetric model takes no trusses, beams, point masses, springs or dashpots.
+- Not implemented: Euler–Bernoulli (cubic) and three-node beams; pipe and elbow
   elements; open-section beams with warping; rebar and stringers; generalized plane strain,
   axisymmetric elements with twist and axisymmetric shells; quad8 and tri6 shells, continuum
   shells and composite ply layups; membranes and surface elements; a modified quadratic tet;
@@ -581,7 +591,7 @@ explicit, engine and io test suites hashed identically before and after.
 | `crates/fem/src/shell.rs` | `ShellSection`, `Shell` (MITC4, MITC3, drilling, mass, `stresses`) |
 | `crates/fem/src/beam.rs`, `frame.rs` | `BeamSection`, `properties`, the beam kernel and `forces`; local frames |
 | `crates/fem/src/truss.rs` | `Truss`, `young_modulus`, `DOFS` |
-| `crates/solver/src/system.rs` | `Mesh::new` (sections to elements), `Elem::kernel`, `Structural` |
+| `crates/solver/src/system.rs` | `Mesh::new` (sections to elements), `Elem::kernel`, `Structural`, `structural_kinds`, `kind_block` |
 | `crates/solver/src/discrete.rs` | point masses, springs, dashpots: `needs`, `dof_of` |
 
 ## References
