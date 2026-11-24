@@ -1781,7 +1781,8 @@ impl GpuFlow {
 
     /// The wall model's last sample: each modelled wall cell's grid cell, its modelled velocity
     /// and relaxation rate (lattice units), in the order of [`fieldcraft_lbm::wall::Walls::wall_cells`]
-    /// that have a second cell. Empty without the wall model.
+    /// that have a second cell. Empty without the wall model. Under the on-node bounce each row is
+    /// the node's sampled stress and its interior node's density.
     pub fn wall_targets(&self) -> Result<Vec<([f64; 3], f64)>> {
         if self.wall_count == 0 {
             return Ok(Vec::new());
